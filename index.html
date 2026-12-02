@@ -1,0 +1,285 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="referrer" content="no-referrer">
+<title>Boucle — un texte lu en boucle</title>
+<style>
+:root{--bg:#e9eef1;--ink:#14212b;--mute:#586873;--line:#c0ccd3;--field:#f6f9fa;--acc:#1f6f5c;--on:#fff;color-scheme:light}
+@media (prefers-color-scheme:dark){:root{--bg:#0e1a22;--ink:#e7eff2;--mute:#8fa3ae;--line:#2a3d49;--field:#14242e;--acc:#5fd0b0;--on:#0e1a22;color-scheme:dark}}
+*{box-sizing:border-box}
+html{height:100%}
+body{margin:0;min-height:100%;background:var(--bg);color:var(--ink);font:16px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;padding:max(20px,env(safe-area-inset-top)) max(18px,env(safe-area-inset-right)) max(28px,env(safe-area-inset-bottom)) max(18px,env(safe-area-inset-left))}
+main{max-width:600px;margin:0 auto}
+h1{font:600 2.1rem/1.1 "Iowan Old Style","Palatino Linotype",Palatino,Georgia,serif;letter-spacing:-.01em;margin:0 0 .35rem}
+.lead{margin:0 0 1.3rem;color:var(--mute);max-width:46ch}
+label{display:grid;gap:5px;font-size:.88rem;color:var(--mute)}
+label b{color:var(--ink);font-weight:600}
+input,select,textarea{font:inherit;font-size:1rem;color:var(--ink);background:var(--field);border:1px solid var(--line);border-radius:8px;padding:10px 11px;width:100%}
+input[type=range]{padding:6px 0;accent-color:var(--acc)}
+textarea{min-height:180px;resize:vertical;line-height:1.55}
+:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
+.row{display:grid;grid-template-columns:1fr 1fr;gap:14px;margin-top:14px}
+.wide{grid-column:1/-1}
+[hidden]{display:none!important}
+.dial{display:grid;place-items:center;margin:34px 0 10px}
+#go{position:relative;width:132px;height:132px;border-radius:50%;border:0;padding:0;background:var(--acc);color:var(--on);cursor:pointer;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;font:inherit}
+#go svg{position:absolute;inset:-10px;width:calc(100% + 20px);height:calc(100% + 20px);transform:rotate(-90deg);pointer-events:none;overflow:visible}
+#ring{transition:stroke-dashoffset .4s linear}
+#big{font:600 2.5rem/1 "Iowan Old Style","Palatino Linotype",Palatino,Georgia,serif}
+#cap{font-size:.85rem;font-weight:600}
+#st{min-height:1.6em;text-align:center;color:var(--mute);font-size:.92rem;margin:0}
+details{margin-top:26px;border-top:1px solid var(--line);padding-top:12px;font-size:.88rem;color:var(--mute)}
+summary{cursor:pointer;color:var(--ink);font-weight:600}
+@media (prefers-reduced-motion:reduce){#ring{transition:none}}
+@media (max-width:420px){.row{grid-template-columns:1fr}}
+</style>
+</head>
+<body>
+<main>
+<h1>Boucle</h1>
+<p class="lead">Colle un texte : une voix le répète en boucle, même quand l’écran est verrouillé.</p>
+
+<label>Texte<textarea id="txt" placeholder="Colle ou écris ton texte ici…"></textarea></label>
+
+<div class="row">
+ <label>Langue<select id="lang"></select></label>
+ <label>Accent<select id="acc"></select></label>
+ <label class="wide">Moteur
+  <select id="eng">
+   <option value="web">Audio en ligne — continue écran éteint (conseillé)</option>
+   <option value="dev">Voix de l’appareil — hors-ligne, peut se couper au verrouillage</option>
+  </select>
+ </label>
+ <label class="wide" id="vwrap" hidden>Voix de l’appareil<select id="voice"></select></label>
+ <label>Vitesse <b id="rv">1×</b><input id="rate" type="range" min="0.6" max="1.5" step="0.05" value="1"></label>
+ <label>Pause entre deux lectures (s)<input id="gap" type="number" min="0" max="120" value="2" inputmode="numeric"></label>
+ <label class="wide">Nombre de lectures (0 = sans fin)<input id="cnt" type="number" min="0" max="9999" value="0" inputmode="numeric"></label>
+</div>
+
+<div class="dial">
+ <button id="go" aria-label="Lancer ou arrêter la boucle">
+  <svg viewBox="0 0 100 100" aria-hidden="true"><circle cx="50" cy="50" r="48" fill="none" stroke="var(--line)" stroke-width="2"/><circle id="ring" cx="50" cy="50" r="48" fill="none" stroke="var(--acc)" stroke-width="3" stroke-linecap="round" stroke-dasharray="301.6" stroke-dashoffset="301.6"/></svg>
+  <span id="big">▶</span><span id="cap">Lancer</span>
+ </button>
+</div>
+<p id="st" aria-live="polite"></p>
+
+<details>
+ <summary>Écran éteint, accents et limites</summary>
+ <p>Pour que le son continue écran verrouillé, garde « Audio en ligne » : c’est un vrai flux audio, traité comme de la musique par Android et iOS. Les accents (États-Unis, Royaume-Uni, Australie, Canada…) viennent du service vocal de Google Traduction, qui reçoit ton texte. Ce service n’est pas officiel et peut cesser de fonctionner : la boucle bascule alors d’elle-même sur la voix de l’appareil.</p>
+ <p>« Voix de l’appareil » marche hors-ligne avec toutes les voix installées, mais iOS la coupe au verrouillage et elle respecte le mode silencieux.</p>
+</details>
+</main>
+
+<script>
+const $=id=>document.getElementById(id);
+
+/* langue → [nom, [[accent, région, domaine Google]…]] */
+const A={
+ fr:["Français",[["France","fr-FR","fr"],["Canada","fr-CA","ca"],["Belgique","fr-BE","fr"],["Suisse","fr-CH","fr"]]],
+ en:["English",[["États-Unis","en-US","com"],["Royaume-Uni","en-GB","co.uk"],["Australie","en-AU","com.au"],["Inde","en-IN","co.in"],["Irlande","en-IE","ie"],["Afrique du Sud","en-ZA","co.za"],["Canada","en-CA","ca"]]],
+ es:["Español",[["Espagne","es-ES","es"],["Mexique","es-MX","com.mx"],["États-Unis","es-US","com"]]],
+ pt:["Português",[["Brésil","pt-BR","com.br"],["Portugal","pt-PT","pt"]]],
+ de:["Deutsch",[["Allemagne","de-DE","de"]]],
+ it:["Italiano",[["Italie","it-IT","it"]]],
+ nl:["Nederlands",[["Pays-Bas","nl-NL","nl"]]],
+ ru:["Русский",[["Russie","ru-RU","ru"]]],
+ ar:["العربية",[["Arabe","ar-SA","com"]]],
+ ja:["日本語",[["Japon","ja-JP","co.jp"]]],
+ zh:["中文",[["Chine","zh-CN","com"]]],
+ ko:["한국어",[["Corée","ko-KR","co.kr"]]]
+};
+
+/* détection de langue : mots courants */
+const SW={
+ fr:"le la les des une un est et que pour dans pas qui sur avec je tu il nous vous ce cette sont au aux du de d l qu j bonjour salut merci nuit",
+ en:"the and is are was to of in that it for you with this have not on be as at your hello hi world good morning night love i we they he she my",
+ es:"el la los las de que y en un una es por con para no se su al lo como más hola buenos días noches yo tú",
+ pt:"o a os as de que e em um uma é por com para não se do da dos das como mais você olá bom dia",
+ de:"der die das und ist nicht ein eine zu mit den von ich sie es auf für dem hallo guten tag nacht",
+ it:"il lo la gli le di che e è un una per non con sono del della come più ciao buongiorno notte",
+ nl:"de het een en is van dat niet op te zijn voor met ik je ze maar hallo goedemorgen nacht"
+};
+const SET={};for(const k in SW)SET[k]=new Set(SW[k].split(" "));
+function detect(t){
+ const s=t.toLowerCase();
+ if(/[\u0400-\u04FF]/.test(s))return"ru";if(/[\u0600-\u06FF]/.test(s))return"ar";
+ if(/[\u3040-\u30FF]/.test(s))return"ja";if(/[\uAC00-\uD7AF]/.test(s))return"ko";if(/[\u4E00-\u9FFF]/.test(s))return"zh";
+ const w=s.match(/[a-zà-ÿ]+/g)||[];let best="",top=0;
+ for(const k in SET){let n=0;for(const x of w)if(SET[k].has(x))n++;if(n>top){top=n;best=k}}
+ const nav=(navigator.language||"fr").slice(0,2);
+ return top>0?best:(A[nav]?nav:"fr");
+}
+const L=()=>{const v=$("lang").value;return A[v]?v:detect($("txt").value)};
+const ACC=()=>{const l=A[L()][1];return l[+$("acc").value]||l[0]};
+
+/* réglages mémorisés */
+let S={};try{S=JSON.parse(localStorage.getItem("boucle")||"{}")}catch(e){}
+let cur="",dt=0;
+function save(){
+ S.txt=$("txt").value;S.lang=$("lang").value;S.eng=$("eng").value;S.rate=$("rate").value;S.gap=$("gap").value;S.cnt=$("cnt").value;S.voice=$("voice").value;
+ S.accs=S.accs||{};S.accs[cur]=ACC()[1];
+ try{localStorage.setItem("boucle",JSON.stringify(S))}catch(e){}
+}
+
+/* listes : langue, accent, voix */
+$("lang").innerHTML='<option value="auto"></option>'+Object.keys(A).map(k=>`<option value="${k}">${A[k][0]}</option>`).join("");
+function vlist(){
+ if(!("speechSynthesis"in window))return[];
+ const l=L(),r=ACC()[1].toLowerCase(),n=v=>v.lang.replace("_","-").toLowerCase();
+ return speechSynthesis.getVoices().filter(v=>n(v).startsWith(l)).sort((a,b)=>(n(b).startsWith(r)?1:0)-(n(a).startsWith(r)?1:0));
+}
+function fillVoices(keep){
+ const vs=vlist(),old=$("voice").value;
+ $("voice").innerHTML=vs.length?vs.map(v=>`<option value="${v.name.replace(/"/g,"&quot;")}">${v.name} (${v.lang})</option>`).join(""):'<option value="">Aucune voix pour cette langue</option>';
+ if(keep&&vs.some(v=>v.name===old))$("voice").value=old;
+}
+function refresh(force){
+ const l=L();$("lang").options[0].textContent="Auto → "+A[l][0];
+ const changed=l!==cur||force;
+ if(changed){
+  cur=l;const list=A[l][1];
+  $("acc").innerHTML=list.map((a,i)=>`<option value="${i}">${a[0]}</option>`).join("");
+  const k=list.findIndex(a=>a[1]===(S.accs||{})[l]);$("acc").value=k<0?0:k;
+ }
+ fillVoices(!changed);
+}
+
+/* découpage en morceaux (~170 caractères) */
+function chunks(t,max=170){
+ const sents=(t.replace(/\s+/g," ").trim().match(/[^.!?…。！？]+[.!?…。！？]*/g)||[]).map(s=>s.trim()).filter(Boolean);
+ const pieces=[];
+ for(let s of sents){
+  while(s.length>max){let k=s.lastIndexOf(",",max);if(k<40)k=s.lastIndexOf(" ",max);if(k<1)k=max;pieces.push(s.slice(0,k+1).trim());s=s.slice(k+1).trim()}
+  if(s)pieces.push(s);
+ }
+ const out=[];
+ for(const p of pieces){if(out.length&&(out[out.length-1]+" "+p).length<=max)out[out.length-1]+=" "+p;else out.push(p)}
+ return out;
+}
+
+/* silence WAV (garde l’audio « vivant » pendant les pauses) */
+const SIL={};
+function silence(sec){
+ sec=Math.max(1,Math.round(sec));if(SIL[sec])return SIL[sec];
+ const r=8000,n=r*sec,b=new DataView(new ArrayBuffer(44+n));
+ const w=(o,s)=>[...s].forEach((c,i)=>b.setUint8(o+i,c.charCodeAt(0)));
+ w(0,"RIFF");b.setUint32(4,36+n,true);w(8,"WAVEfmt ");b.setUint32(16,16,true);b.setUint16(20,1,true);b.setUint16(22,1,true);
+ b.setUint32(24,r,true);b.setUint32(28,r,true);b.setUint16(32,1,true);b.setUint16(34,8,true);w(36,"data");b.setUint32(40,n,true);
+ new Uint8Array(b.buffer,44).fill(128);
+ return SIL[sec]=URL.createObjectURL(new Blob([b],{type:"audio/wav"}));
+}
+
+/* état de lecture */
+const P=new Audio(),K=new Audio();P.preload="auto";K.loop=true;
+let run=false,mode="web",q=[],nq=0,qi=0,rep=0,errs=0,timer=0,wd=0,tk=0,gapping=false,note="";
+
+const say=m=>{$("st").textContent=m};
+function tick(f){
+ $("big").textContent=run?rep+1:"▶";$("cap").textContent=run?"Arrêter":"Lancer";
+ $("ring").style.strokeDashoffset=301.6*(1-(run?Math.min(1,f||0):0));
+ const n=+$("cnt").value;
+ $("st").textContent=run?(note?note+" ":"")+"Lecture "+(rep+1)+(n?" sur "+n:"")+" en cours":"";
+}
+function done(){
+ const n=+$("cnt").value;
+ if(n>0&&rep>=n){stop(true);say("Terminé : "+n+" lecture"+(n>1?"s":"")+".");return true}
+ return false;
+}
+function media(t){
+ if(!("mediaSession"in navigator))return;
+ navigator.mediaSession.metadata=new MediaMetadata({title:t.slice(0,70),artist:"Boucle"});
+ navigator.mediaSession.playbackState="playing";
+ [["pause",()=>stop()],["stop",()=>stop()],["play",()=>start()]].forEach(([a,f])=>{try{navigator.mediaSession.setActionHandler(a,f)}catch(e){}});
+}
+
+/* moteur 1 : audio en ligne (vrai flux <audio>, survit au verrouillage) */
+function startWeb(t){
+ const l=L(),tld=ACC()[2],g=Math.round(+$("gap").value||0);
+ q=chunks(t).map(c=>`https://translate.google.${tld}/translate_tts?ie=UTF-8&client=tw-ob&tl=${l}&total=1&idx=0&textlen=${c.length}&q=${encodeURIComponent(c)}`);
+ nq=q.length;if(g>0)q.push(silence(g));
+ qi=0;errs=0;playQ();
+}
+function playQ(){
+ if(!run)return;
+ P.defaultPlaybackRate=+$("rate").value;P.src=q[qi];
+ P.play().catch(e=>{if(run&&e&&e.name==="NotAllowedError")say("Lecture bloquée par le navigateur : touche le bouton pour relancer.")});
+ tick(qi/(nq||1));
+}
+function adv(){if(!run)return;qi++;if(qi>=q.length){qi=0;rep++;if(done())return}playQ()}
+P.onended=()=>{if(!run||mode!=="web")return;errs=0;adv()};
+P.onerror=()=>{
+ if(!run||mode!=="web")return;
+ if(++errs>=3){fallback();return}
+ setTimeout(adv,600);
+};
+function fallback(){
+ mode="dev";P.pause();P.removeAttribute("src");
+ note="Audio en ligne indisponible, voix de l’appareil utilisée.";
+ $("eng").value="dev";engUI();startDev($("txt").value.trim());
+}
+
+/* moteur 2 : voix de l’appareil (+ silence en boucle pour garder la page active) */
+function startDev(t){
+ if(!("speechSynthesis"in window)){say("Cet appareil n’a pas de synthèse vocale.");stop(true);return}
+ K.src=silence(1);K.loop=true;K.play().catch(()=>{});
+ const parts=chunks(t);let i=0;
+ const step=()=>{
+  if(!run)return;gapping=false;
+  if(i>=parts.length){
+   i=0;rep++;if(done())return;
+   gapping=true;tick(0);timer=setTimeout(step,(+$("gap").value||0)*1000);return;
+  }
+  const u=new SpeechSynthesisUtterance(parts[i]),v=vlist().find(x=>x.name===$("voice").value)||vlist()[0],me=++tk;
+  if(v){u.voice=v;u.lang=v.lang}else u.lang=ACC()[1];
+  u.rate=+$("rate").value;
+  u.onend=()=>{if(me===tk){i++;step()}};
+  u.onerror=e=>{if(me===tk&&e.error!=="interrupted"&&e.error!=="canceled"){i++;step()}};
+  tick(i/parts.length);speechSynthesis.speak(u);
+ };
+ clearInterval(wd);
+ wd=setInterval(()=>{if(run&&!gapping&&!speechSynthesis.speaking&&!speechSynthesis.pending)step()},3000);
+ step();
+}
+
+/* commandes */
+function start(){
+ const t=$("txt").value.trim();
+ if(!t){say("Écris d’abord un texte.");$("txt").focus();return}
+ stop(true);save();
+ run=true;rep=0;errs=0;note="";mode=$("eng").value;media(t);
+ if(mode==="web")startWeb(t);else startDev(t);
+}
+function stop(quiet){
+ run=false;clearTimeout(timer);clearInterval(wd);tk++;
+ P.pause();P.removeAttribute("src");K.pause();
+ try{speechSynthesis.cancel()}catch(e){}
+ if("mediaSession"in navigator)navigator.mediaSession.playbackState="none";
+ tick(0);if(!quiet)say("Arrêté.");
+}
+const engUI=()=>{$("vwrap").hidden=$("eng").value!=="dev"};
+
+/* branchements */
+$("go").onclick=()=>run?stop():start();
+$("txt").oninput=()=>{clearTimeout(dt);dt=setTimeout(()=>{refresh();save()},350)};
+$("lang").onchange=()=>{refresh(true);save();if(run)start()};
+$("acc").onchange=()=>{(S.accs=S.accs||{})[cur]=ACC()[1];fillVoices(false);save();if(run)start()};
+$("eng").onchange=()=>{engUI();save();if(run)start()};
+$("voice").onchange=()=>{save();if(run&&mode==="dev")start()};
+$("rate").oninput=()=>{$("rv").textContent=(+$("rate").value)+"×";if(run&&mode==="web")P.playbackRate=+$("rate").value};
+["rate","gap","cnt"].forEach(id=>$(id).addEventListener("change",save));
+document.addEventListener("visibilitychange",()=>{
+ if(run&&mode==="web"&&document.visibilityState==="visible"&&P.paused&&P.src)P.play().catch(()=>{});
+});
+if("speechSynthesis"in window)speechSynthesis.onvoiceschanged=()=>fillVoices(true);
+
+/* démarrage */
+for(const k of["txt","lang","eng","rate","gap","cnt"])if(S[k]!=null)$(k).value=S[k];
+refresh(true);
+if(S.voice)$("voice").value=S.voice;
+engUI();$("rate").oninput();tick(0);
+</script>
+</body>
+</html>
